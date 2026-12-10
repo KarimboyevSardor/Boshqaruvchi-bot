@@ -16,7 +16,14 @@ import re
 
 from dotenv import load_dotenv
 from telethon import TelegramClient, events
-from telethon.errors import FloodWaitError
+from telethon.errors import (
+    FloodWaitError,
+    PasswordHashInvalidError,
+    PhoneCodeExpiredError,
+    PhoneCodeInvalidError,
+    PhoneNumberInvalidError,
+    SessionPasswordNeededError,
+)
 
 load_dotenv()
 
@@ -29,7 +36,7 @@ MAX_COUNT = int(os.getenv("MAX_COUNT", "10000"))  # bir martada eng ko'p son
 
 UPDATED_MARKER = ".updated"  # /update dan keyin qayta yonganda xabar berish uchun
 
-USERNAME_RE =re.compile(r"^@?([A-Za-z][A-Za-z0-9_]{3,31})$")
+USERNAME_RE = re.compile(r"^@?([A-Za-z][A-Za-z0-9_]{3,31})$")
 
 HELP = (
     "👋 Salom! Men sanoq botiman.\n\n"
@@ -40,6 +47,9 @@ HELP = (
     "/status — hozirgi holat\n"
     "/stop — to'xtatish\n"
     "/update — GitHub'dan yangi kodni yuklab, qayta ishga tushish\n"
+    "/login — akkauntga kirish\n"
+    "/logout — akkauntdan chiqish\n"
+    "/cancel — kirishni bekor qilish\n"
     f"\nXabarlar orasidagi pauza: {DELAY} s"
 )
 
@@ -50,6 +60,9 @@ class State:
     sent: int = 0
     total: int = 0
     pending_target: str | None = None  # username yuborildi, son kutilmoqda
+    login_step: str | None = None  # None | "phone" | "code" | "password"
+    phone: str | None = None
+    code_hash: str | None = None
 
 
 state = State()
@@ -99,11 +112,21 @@ async def main():
     user = TelegramClient("user_session", API_ID, API_HASH)
     bot = TelegramClient("bot_session", API_ID, API_HASH)
 
-    # Birinchi ishga tushirishda telefon raqam va kodni so'raydi (terminalda).
-    await user.start()
+    # Akkauntga kirish endi bot chatining o'zidan (/login) qilinadi.
+    await user.connect()
     await bot.start(bot_token=BOT_TOKEN)
 
+    async def try_delete(event):
+        # Kod va parol chatda qolib ketmasin.
+        try:
+            await event.delete()
+        except Exception:
+            pass
+
     async def start_job(event, target: str, n: int):
+        if not await user.is_user_authorized():
+            await event.reply("🔐 Avval akkauntga kiring: /login")
+            return
         if is_busy():
             await event.reply(f"⚠️ Hozir @{state.target} ga yuboryapman. Avval /stop bosing.")
             return
@@ -155,6 +178,93 @@ async def main():
         await bot.disconnect()
         await user.disconnect()
 
+    @bot.on(events.NewMessage(pattern=r"^/login$", **owner_only))
+    async def on_login(event):
+        if await user.is_user_authorized():
+            me = await user.get_me()
+            await event.reply(f"✅ Siz allaqachon kirgansiz: {me.first_name}. Chiqish: /logout")
+            return
+        state.login_step = "phone"
+        await event.reply(
+            "📱 Telefon raqamingizni yuboring, masalan: <code>+998901234567</code>\n"
+            "Bekor qilish: /cancel",
+            parse_mode="html",
+        )
+
+    @bot.on(events.NewMessage(pattern=r"^/cancel$", **owner_only))
+    async def on_cancel(event):
+        state.login_step = state.phone = state.code_hash = None
+        await event.reply("❎ Kirish bekor qilindi.")
+
+    @bot.on(events.NewMessage(pattern=r"^/logout$", **owner_only))
+    async def on_logout(event):
+        if is_busy():
+            await event.reply("⚠️ Avval /stop bilan yuborishni to'xtating.")
+            return
+        if not await user.is_user_authorized():
+            await event.reply("Siz kirmagansiz. Kirish: /login")
+            return
+        await user.log_out()
+        await user.connect()
+        await event.reply("👋 Akkauntdan chiqildi. Qayta kirish: /login")
+
+    async def handle_login(event, text: str):
+        if state.login_step == "phone":
+            phone = "+" + re.sub(r"\D", "", text)
+            try:
+                sent = await user.send_code_request(phone)
+            except PhoneNumberInvalidError:
+                await event.reply("❌ Raqam noto'g'ri. Qaytadan yuboring, masalan: +998901234567")
+                return
+            except FloodWaitError as e:
+                state.login_step = None
+                await event.reply(f"⏳ Telegram {e.seconds} soniya kutishni so'radi. Keyinroq /login qiling.")
+                return
+            state.phone, state.code_hash, state.login_step = phone, sent.phone_code_hash, "code"
+            await event.reply(
+                "📨 Telegram'ga kod keldi.\n\n"
+                "⚠️ Kodni <b>bo'shliq bilan</b> yozing, masalan: <code>1 2 3 4 5</code>\n"
+                "Aks holda Telegram kodni boshqa chatga yuborilgan deb bekor qiladi.",
+                parse_mode="html",
+            )
+            return
+
+        if state.login_step == "code":
+            await try_delete(event)
+            code = re.sub(r"\D", "", text)
+            try:
+                await user.sign_in(phone=state.phone, code=code, phone_code_hash=state.code_hash)
+            except SessionPasswordNeededError:
+                state.login_step = "password"
+                await event.reply(
+                    "🔑 Akkauntingizda 2 bosqichli parol bor. Parolni yuboring.\n"
+                    "(Xabaringizni darhol o'chirib tashlayman.)"
+                )
+                return
+            except PhoneCodeInvalidError:
+                await event.reply("❌ Kod noto'g'ri. Qaytadan yuboring (bo'shliq bilan: 1 2 3 4 5).")
+                return
+            except PhoneCodeExpiredError:
+                state.login_step = None
+                await event.reply("⌛ Kod eskirgan yoki bekor qilingan. Qaytadan: /login")
+                return
+            await finish_login(event)
+            return
+
+        if state.login_step == "password":
+            await try_delete(event)
+            try:
+                await user.sign_in(password=text)
+            except PasswordHashInvalidError:
+                await event.reply("❌ Parol noto'g'ri. Qaytadan yuboring.")
+                return
+            await finish_login(event)
+
+    async def finish_login(event):
+        state.login_step = state.phone = state.code_hash = None
+        me = await user.get_me()
+        await event.respond(f"✅ Kirildi: {me.first_name}. Endi ishlatishingiz mumkin, masalan: @kimdir_bot 100")
+
     @bot.on(events.NewMessage(pattern=r"^/status$", **owner_only))
     async def on_status(event):
         if is_busy():
@@ -166,6 +276,9 @@ async def main():
     async def on_text(event):
         text = (event.raw_text or "").strip()
         if text.startswith("/"):
+            return
+        if state.login_step:
+            await handle_login(event, text)
             return
         parts = text.split()
 
@@ -190,9 +303,16 @@ async def main():
 
         await event.reply("Tushunmadim. Masalan: <code>@kimdir_bot 100</code>", parse_mode="html")
 
-    me = await user.get_me()
     bot_me = await bot.get_me()
-    print(f"Ishga tushdi. Akkaunt: {me.first_name} | Bot: @{bot_me.username}")
+    if await user.is_user_authorized():
+        me = await user.get_me()
+        print(f"Ishga tushdi. Akkaunt: {me.first_name} | Bot: @{bot_me.username}")
+    else:
+        print(f"Ishga tushdi. Bot: @{bot_me.username} | Akkauntga kirilmagan — botga /login yozing")
+        try:
+            await bot.send_message(OWNER_ID, "🔐 Bot ishga tushdi, lekin akkauntga kirilmagan. /login bosing.")
+        except Exception:
+            pass
     if os.path.exists(UPDATED_MARKER):
         os.remove(UPDATED_MARKER)
         await bot.send_message(OWNER_ID, "✅ Bot yangilandi va qayta ishga tushdi.")

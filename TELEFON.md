@@ -46,19 +46,24 @@ Qiymatlarni yozing, keyin **Ctrl+O**, Enter (saqlash), **Ctrl+X** (chiqish).
 ## 5. Kompyuterdagi botni to'xtating
 Kompyuterdagi terminalda **Ctrl+C**. Bir vaqtda ikki joyda ishlamasin.
 
-## 6. Telefonda birinchi marta kirish
-```
-python bot.py
-```
-Telefon raqam va kodni kiriting. `Ishga tushdi...` chiqqach, **Ctrl+C** bilan to'xtating.
-
-## 7. Doimiy ishlashga qo'yish
+## 6. Botni doimiy ishlashga qo'yish
 ```
 mkdir -p ~/.termux/boot
 cp ~/sanoqbot/run.sh ~/.termux/boot/start-bot.sh
 ~/.termux/boot/start-bot.sh &
 ```
-Tayyor. Telefon o'chib-yonsa ham bot o'zi ishga tushadi va yangi kodni tortib oladi.
+Telefon o'chib-yonsa ham bot o'zi ishga tushadi va yangi kodni tortib oladi.
+
+## 7. Akkauntga kirish — Telegram botning o'zidan
+Botingiz "🔐 akkauntga kirilmagan" deb yozadi. Botga:
+1. `/login`
+2. Telefon raqamingiz: `+998901234567`
+3. Telegram'ga kelgan kod — **bo'shliq bilan**: `1 2 3 4 5`
+   (bo'shliqsiz yozsangiz Telegram kodni bekor qiladi)
+4. 2 bosqichli parol bo'lsa — parolni yuborasiz (bot xabarni darhol o'chiradi)
+
+"✅ Kirildi" chiqsa — tayyor. Bu bir marta qilinadi.
+Akkauntdan chiqish: `/logout`. Kirishni bekor qilish: `/cancel`.
 
 ## Yangilash
 Kompyuterda kod o'zgarib GitHub'ga yuborilgach, botga yozing: **`/update`**
