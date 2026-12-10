@@ -15,7 +15,7 @@ import os
 import re
 
 from dotenv import load_dotenv
-from telethon import TelegramClient, events
+from telethon import TelegramClient, events, functions, types
 from telethon.errors import (
     FloodWaitError,
     PasswordHashInvalidError,
@@ -52,6 +52,18 @@ HELP = (
     "/cancel — kirishni bekor qilish\n"
     f"\nXabarlar orasidagi pauza: {DELAY} s"
 )
+
+
+# Telegram'dagi "Menyu" tugmasida chiqadigan buyruqlar
+COMMANDS = [
+    ("start", "Yordam va ishlatish tartibi"),
+    ("status", "Hozirgi holat"),
+    ("stop", "Yuborishni to'xtatish"),
+    ("login", "Akkauntga kirish"),
+    ("logout", "Akkauntdan chiqish"),
+    ("cancel", "Kirishni bekor qilish"),
+    ("update", "Yangi kodni yuklab, qayta ishga tushish"),
+]
 
 
 class State:
@@ -304,6 +316,14 @@ async def main():
         await event.reply("Tushunmadim. Masalan: <code>@kimdir_bot 100</code>", parse_mode="html")
 
     bot_me = await bot.get_me()
+    try:
+        await bot(functions.bots.SetBotCommandsRequest(
+            scope=types.BotCommandScopeDefault(),
+            lang_code="",
+            commands=[types.BotCommand(command=c, description=d) for c, d in COMMANDS],
+        ))
+    except Exception as e:
+        print(f"Buyruqlar menyusini o'rnatib bo'lmadi: {e}")
     if await user.is_user_authorized():
         me = await user.get_me()
         print(f"Ishga tushdi. Akkaunt: {me.first_name} | Bot: @{bot_me.username}")
