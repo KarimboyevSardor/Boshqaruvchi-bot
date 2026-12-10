@@ -1,0 +1,10 @@
+# Maxfiy fayllar — GitHub'ga HECH QACHON yuklanmasin
+.env
+*.session
+*.session-journal
+
+# Vaqtinchalik fayllar
+__pycache__/
+*.pyc
+bot.log
+.updated
