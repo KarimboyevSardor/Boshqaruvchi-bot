@@ -73,6 +73,11 @@ COMMANDS = [
 ]
 
 
+def btn_key(text: str) -> str:
+    # Tugmani faqat harflari bo'yicha taniymiz: Telegram emoji yoki apostrofni o'zgartirsa ham ishlaydi.
+    return re.sub(r"[^a-z]", "", text.lower())
+
+
 def fmt(d: float) -> str:
     return f"{d:g} s"
 
@@ -227,6 +232,20 @@ async def run_job(user: TelegramClient, bot: TelegramClient, chat_id: int, targe
         state.target = None
         state.paused = False
         state.resume.set()
+
+
+def single_instance_lock():
+    try:
+        import fcntl  # Linux/Android (Termux); Windows'da yo'q
+    except ImportError:
+        return None
+    f = open(".bot.lock", "w")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("Bot allaqachon ishlayapti — ikkinchi nusxa ishga tushirilmadi.")
+        raise SystemExit(0)
+    return f
 
 
 async def main():
@@ -556,22 +575,23 @@ async def main():
             await handle_login(event, text)
             return
 
-        if text == BTN_NEW:
+        key = btn_key(text)
+        if key == btn_key(BTN_NEW):
             await ask_target(event)
             return
-        if text == BTN_SPEED:
+        if key == btn_key(BTN_SPEED):
             await event.respond(speed_text(), parse_mode="html", buttons=speed_buttons())
             return
-        if text == BTN_STATUS:
+        if key == btn_key(BTN_STATUS):
             await event.respond(status_text(), buttons=job_buttons() if is_busy() else None)
             return
-        if text == BTN_STOP:
+        if key == btn_key(BTN_STOP):
             await do_stop(event)
             return
-        if text == BTN_PAUSE:
+        if key == btn_key(BTN_PAUSE):
             await do_pause(event)
             return
-        if text == BTN_RESUME:
+        if key == btn_key(BTN_RESUME):
             await do_resume(event)
             return
 
@@ -647,4 +667,5 @@ async def main():
 
 
 if __name__ == "__main__":
+    _lock = single_instance_lock()
     asyncio.run(main())

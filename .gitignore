@@ -9,3 +9,4 @@ __pycache__/
 bot.log
 .updated
 settings.json
+.bot.lock
