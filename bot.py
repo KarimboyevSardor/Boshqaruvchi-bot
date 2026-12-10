@@ -48,8 +48,11 @@ BTN_NEW = "▶️ Yangi sanoq"
 BTN_SPEED = "⚡ Tezlik"
 BTN_STATUS = "📊 Holat"
 BTN_STOP = "⏹ To'xtatish"
+BTN_PAUSE = "⏸ Pauza"
+BTN_RESUME = "▶️ Davom etish"
 MAIN_KB = [
     [Button.text(BTN_NEW, resize=True)],
+    [Button.text(BTN_PAUSE, resize=True), Button.text(BTN_RESUME, resize=True)],
     [Button.text(BTN_SPEED, resize=True), Button.text(BTN_STATUS, resize=True),
      Button.text(BTN_STOP, resize=True)],
 ]
@@ -60,6 +63,8 @@ COMMANDS = [
     ("new", "Yangi sanoq boshlash"),
     ("speed", "Tezlikni o'zgartirish"),
     ("status", "Hozirgi holat"),
+    ("pause", "Pauza (vaqtincha to'xtatish)"),
+    ("resume", "Pauzadan davom etish"),
     ("stop", "Yuborishni to'xtatish"),
     ("login", "Akkauntga kirish"),
     ("logout", "Akkauntdan chiqish"),
@@ -92,6 +97,9 @@ class State:
     total: int = 0
     current: int | None = None
     delay: float = DEFAULT_DELAY
+    paused: bool = False
+    resume: asyncio.Event | None = None      # o'rnatilgan = ishlayapti, tozalangan = pauza
+    last: tuple | None = None                # to'xtatilgan sanoq: (target, keyingi_son, oxirgi_son)
     # Yangi sanoq suhbati: None | "target" | "from" | "to"
     flow: str | None = None
     flow_target: str | None = None
@@ -113,6 +121,8 @@ def help_text() -> str:
         "• <code>@kimdir_bot 100</code> — 1 dan 100 gacha\n"
         "• <code>@kimdir_bot 5 100</code> — 5 dan 100 gacha\n"
         "• <code>@kimdir_bot 100 1</code> — 100 dan 1 gacha (teskari)\n\n"
+        "<b>Pauza:</b> ⏸ Pauza — kutib turadi, ▶️ Davom etish — kelgan joyidan davom etadi.\n"
+        "⏹ To'xtatgandan keyin ham qolganini davom ettirsa bo'ladi.\n\n"
         "<b>Tezlik:</b> ⚡ Tezlik tugmasi yoki <code>/speed 2.5</code>\n"
         "Yuborish ketayotganda ham o'zgartirsa bo'ladi.\n\n"
         f"Hozirgi tezlik: har xabar orasida <b>{fmt(state.delay)}</b>\n\n"
@@ -143,7 +153,9 @@ def speed_text() -> str:
 
 
 def job_buttons():
-    return [[Button.inline("⏹ To'xtatish", b"stop"), Button.inline("⚡ Tezlik", b"speedmenu")]]
+    toggle = (Button.inline("▶️ Davom etish", b"resume") if state.paused
+              else Button.inline("⏸ Pauza", b"pause"))
+    return [[toggle], [Button.inline("⏹ To'xtatish", b"stop"), Button.inline("⚡ Tezlik", b"speedmenu")]]
 
 
 def is_busy() -> bool:
@@ -153,7 +165,8 @@ def is_busy() -> bool:
 def status_text() -> str:
     if is_busy():
         return (
-            f"📊 @{state.target}: {state.sent}/{state.total} yuborildi"
+            ("⏸ PAUZADA\n" if state.paused else "")
+            + f"📊 @{state.target}: {state.sent}/{state.total} yuborildi"
             f" (oxirgisi: {state.current})\n⚡ Tezlik: {fmt(state.delay)}"
         )
     return f"💤 Bo'shman. Tezlik: {fmt(state.delay)}"
@@ -169,6 +182,8 @@ async def run_job(user: TelegramClient, bot: TelegramClient, chat_id: int, targe
     step = 1 if b >= a else -1
     numbers = range(a, b + step, step)
     state.target, state.sent, state.total, state.current = target, 0, len(numbers), None
+    state.paused, state.last = False, None
+    state.resume.set()
     await bot.send_message(
         chat_id,
         f"▶️ @{target} ga <b>{a}</b> dan <b>{b}</b> gacha yuboryapman ({len(numbers)} ta).\n"
@@ -179,6 +194,7 @@ async def run_job(user: TelegramClient, bot: TelegramClient, chat_id: int, targe
 
     try:
         for idx, num in enumerate(numbers, 1):
+            await state.resume.wait()  # pauzada bo'lsa shu yerda kutadi
             while True:
                 try:
                     await user.send_message(entity, str(num))
@@ -195,18 +211,28 @@ async def run_job(user: TelegramClient, bot: TelegramClient, chat_id: int, targe
                 await asyncio.sleep(state.delay)  # har safar qayta o'qiladi — tezlik darhol o'zgaradi
         await bot.send_message(chat_id, f"✅ Tayyor! @{target} ga {a} dan {b} gacha yuborildi.")
     except asyncio.CancelledError:
-        await bot.send_message(
-            chat_id, f"⏹ To'xtatildi. {state.sent}/{len(numbers)} yuborilgan edi (oxirgisi: {state.current})."
-        )
+        next_num = a if state.current is None else state.current + step
+        if state.sent < len(numbers):
+            state.last = (target, next_num, b)
+            await bot.send_message(
+                chat_id,
+                f"⏹ To'xtatildi. {state.sent}/{len(numbers)} yuborilgan edi (oxirgisi: {state.current}).\n"
+                f"Qolganini ({next_num} dan {b} gacha) keyin davom ettirishingiz mumkin.",
+                buttons=[[Button.inline(f"▶️ {next_num} dan davom ettirish", b"continue")]],
+            )
         raise
     except Exception as e:
         await bot.send_message(chat_id, f"❌ Xatolik ({state.sent}/{len(numbers)} da): {e}")
     finally:
         state.target = None
+        state.paused = False
+        state.resume.set()
 
 
 async def main():
     state.delay = load_delay()
+    state.resume = asyncio.Event()
+    state.resume.set()
 
     user = TelegramClient("user_session", API_ID, API_HASH)
     bot = TelegramClient("bot_session", API_ID, API_HASH)
@@ -252,6 +278,38 @@ async def main():
         else:
             await event.respond("Hozir hech narsa yuborilmayapti.", buttons=MAIN_KB)
 
+    async def do_pause(event):
+        if not is_busy():
+            await event.respond("Hozir hech narsa yuborilmayapti.")
+            return
+        if state.paused:
+            await event.respond("⏸ Allaqachon pauzada.", buttons=job_buttons())
+            return
+        state.paused = True
+        state.resume.clear()
+        await event.respond(
+            f"⏸ Pauza. {state.sent}/{state.total} yuborildi (oxirgisi: {state.current}).\n"
+            "Davom ettirish uchun ▶️ Davom etish ni bosing.",
+            buttons=job_buttons(),
+        )
+
+    async def do_resume(event):
+        if is_busy():
+            if not state.paused:
+                await event.respond("▶️ Allaqachon ishlayapti.", buttons=job_buttons())
+                return
+            state.paused = False
+            state.resume.set()
+            await event.respond(
+                f"▶️ Davom etyapman: {state.sent}/{state.total} dan keyin.", buttons=job_buttons()
+            )
+            return
+        if state.last:
+            target, a, b = state.last
+            await start_job(event, target, a, b)
+            return
+        await event.respond("Davom ettiradigan narsa yo'q. ▶️ Yangi sanoq ni bosing.", buttons=MAIN_KB)
+
     async def ask_target(event):
         state.flow = "target"
         await event.respond(
@@ -289,6 +347,14 @@ async def main():
     @bot.on(events.NewMessage(pattern=r"^/stop$", **owner_only))
     async def on_stop(event):
         await do_stop(event)
+
+    @bot.on(events.NewMessage(pattern=r"^/pause$", **owner_only))
+    async def on_pause(event):
+        await do_pause(event)
+
+    @bot.on(events.NewMessage(pattern=r"^/resume$", **owner_only))
+    async def on_resume(event):
+        await do_resume(event)
 
     @bot.on(events.NewMessage(pattern=r"^/status$", **owner_only))
     async def on_status(event):
@@ -375,6 +441,21 @@ async def main():
     async def cb_stop(event):
         await event.answer("To'xtatilmoqda...")
         await do_stop(event)
+
+    @bot.on(events.CallbackQuery(data=b"pause", func=owner_cb))
+    async def cb_pause(event):
+        await event.answer("Pauza")
+        await do_pause(event)
+
+    @bot.on(events.CallbackQuery(data=b"resume", func=owner_cb))
+    async def cb_resume(event):
+        await event.answer("Davom etilmoqda")
+        await do_resume(event)
+
+    @bot.on(events.CallbackQuery(data=b"continue", func=owner_cb))
+    async def cb_continue(event):
+        await event.answer()
+        await do_resume(event)
 
     @bot.on(events.CallbackQuery(data=b"speedmenu", func=owner_cb))
     async def cb_speedmenu(event):
@@ -486,6 +567,12 @@ async def main():
             return
         if text == BTN_STOP:
             await do_stop(event)
+            return
+        if text == BTN_PAUSE:
+            await do_pause(event)
+            return
+        if text == BTN_RESUME:
+            await do_resume(event)
             return
 
         parts = text.split()
