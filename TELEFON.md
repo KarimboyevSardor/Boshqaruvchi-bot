@@ -1,5 +1,8 @@
 # Botni Android telefonda (Termux) ishlatish
 
+Kod GitHub'dan olinadi. Keyin yangilash uchun botga **`/update`** yozish kifoya —
+telefonga qo'l tekkizish shart emas.
+
 ## 1. Ilovalarni o'rnatish
 **F-Droid** dan o'rnating (https://f-droid.org). Play Market'dagi Termux eskirgan va ishlamaydi.
 - **Termux**
@@ -8,46 +11,46 @@
 O'rnatgandan keyin **Termux:Boot** ilovasini bir marta ochib yoping.
 
 ## 2. Telefon sozlamalari
-- Sozlamalar → Ilovalar → **Termux** → Batareya → **Cheklanmagan** (optimizatsiyani o'chiring).
-- **Termux:Boot** uchun ham xuddi shunday qiling.
+- Sozlamalar → Ilovalar → **Termux** → Batareya → **Cheklanmagan**.
+- **Termux:Boot** uchun ham xuddi shunday.
 - Telefonni zaryadkaga va Wi-Fi'ga ulab qo'ying.
 
-## 3. Fayllarni telefonga o'tkazish
-Kompyuterdan telefonning **Download** papkasiga USB orqali shu 4 faylni tashlang:
-- `bot.py`
-- `requirements.txt`
-- `.env`
-- `run.sh`
-
-`user_session.session` faylini **o'tkazmang** — telefonda qaytadan kirasiz (bitta sessiya ikki joyda ishlasa, Telegram uni o'chirib yuborishi mumkin).
-
-## 4. Termux'da o'rnatish
-Termux'ni ochib, buyruqlarni birma-bir yozing (har biridan keyin Enter):
+## 3. Termux'da o'rnatish
+Buyruqlarni birma-bir yozing (har biridan keyin Enter).
+`GITHUB_MANZIL` o'rniga omboringiz manzilini yozing (masalan `https://github.com/ism/sanoqbot.git`).
 
 ```
 pkg update -y && pkg upgrade -y
-pkg install -y python termux-api
-termux-setup-storage
-```
-(Fayllarga ruxsat so'rasa — **Ruxsat berish**.)
-
-```
-mkdir -p ~/sanoqbot
-cp ~/storage/downloads/bot.py ~/storage/downloads/requirements.txt ~/storage/downloads/.env ~/storage/downloads/run.sh ~/sanoqbot/
+pkg install -y python git termux-api
+git clone GITHUB_MANZIL ~/sanoqbot
 cd ~/sanoqbot
 pip install -r requirements.txt
 chmod +x run.sh
 ```
 
+Ombor **yopiq (private)** bo'lsa, `git clone` login va parol so'raydi:
+login — GitHub username, parol o'rniga — GitHub **token** (github.com → Settings → Developer settings →
+Personal access tokens). Tokenni eslab qolishi uchun avval shuni yozing:
+```
+git config --global credential.helper store
+```
+
+## 4. .env faylini yaratish
+`.env` GitHub'da yo'q (maxfiy). Telefonda yarating:
+```
+cp .env.example .env
+nano .env
+```
+Qiymatlarni yozing, keyin **Ctrl+O**, Enter (saqlash), **Ctrl+X** (chiqish).
+
 ## 5. Kompyuterdagi botni to'xtating
-Kompyuterdagi terminalda **Ctrl+C** bosing. Bir vaqtda ikki joyda ishlamasin.
+Kompyuterdagi terminalda **Ctrl+C**. Bir vaqtda ikki joyda ishlamasin.
 
 ## 6. Telefonda birinchi marta kirish
 ```
 python bot.py
 ```
-Telefon raqam va kodni kiriting. `Ishga tushdi...` chiqqach, **Ctrl+C** bilan to'xtating
-(Termux klaviaturasidagi CTRL tugmasi, keyin C).
+Telefon raqam va kodni kiriting. `Ishga tushdi...` chiqqach, **Ctrl+C** bilan to'xtating.
 
 ## 7. Doimiy ishlashga qo'yish
 ```
@@ -55,10 +58,13 @@ mkdir -p ~/.termux/boot
 cp ~/sanoqbot/run.sh ~/.termux/boot/start-bot.sh
 ~/.termux/boot/start-bot.sh &
 ```
-Endi bot ishlayapti, telefon o'chib-yonsa ham o'zi qayta ishga tushadi.
-Termux bildirishnomasida "wake lock held" ko'rinsa — hammasi joyida.
+Tayyor. Telefon o'chib-yonsa ham bot o'zi ishga tushadi va yangi kodni tortib oladi.
+
+## Yangilash
+Kompyuterda kod o'zgarib GitHub'ga yuborilgach, botga yozing: **`/update`**
+Bot yangi kodni yuklab, qayta ishga tushadi va "✅ Bot yangilandi" deb xabar beradi.
 
 ## Foydali buyruqlar
 - Log'ni ko'rish: `tail -n 30 ~/sanoqbot/bot.log`
-- To'xtatish: `pkill -f run.sh; pkill -f bot.py`
+- To'xtatish: `pkill -f start-bot.sh; pkill -f bot.py`
 - Qayta yoqish: `~/.termux/boot/start-bot.sh &`
